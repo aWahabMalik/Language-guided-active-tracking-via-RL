@@ -1,0 +1,23 @@
+# Data, outputs and model weights
+data/
+outputs/
+runs/
+*.pt
+*.pth
+*.zip
+*.onnx
+
+# Camera credentials
+configs/cameras.yaml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# IDE
+.idea/
+
+# Claude Code instructions, kept local
+CLAUDE.md

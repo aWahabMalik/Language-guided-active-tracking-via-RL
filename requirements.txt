@@ -1,0 +1,16 @@
+# Install torch and torchvision first with the CUDA build from pytorch.org:
+# pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+torch
+torchvision
+ultralytics
+open_clip_torch
+gymnasium
+stable-baselines3
+tensorboard
+opencv-python
+numpy
+pandas
+matplotlib
+pyyaml
+tqdm
+onvif-zeep-async>=3.1.12

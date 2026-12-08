@@ -1,0 +1,68 @@
+paths:
+  mot17_dir: "data/MOT17/train"
+  cache_dir: "data/cache"
+  output_dir: "outputs"
+
+camera:
+  cameras_yaml: "configs/cameras.yaml"   # host and onvif login, not committed
+  camera_id: ""                          # empty means first camera in cameras_yaml
+  onvif_timeout_s: 5.0
+  move_speed: 1.0                        # ONVIF velocity used for every move, 0 to 1
+  invert_pan: false                      # set true if pan right moves the camera left
+  invert_tilt: false                     # set true if tilt down moves the camera up
+  stream_url: ""                         # empty means ask the camera over ONVIF
+  stream_profile_index: 0                # media profile for the video stream, 1 is often the substream
+  pan_speed_deg_s: 0.0      # fill from step 1
+  tilt_speed_deg_s: 0.0     # fill from step 1
+  hfov_deg: 0.0             # fill from step 1
+  vfov_deg: 0.0             # fill from step 1
+  delay_ms: 0               # fill from step 1
+
+calib:
+  test_move_s: 1.0                       # duration of each direction in the move test
+  settle_s: 1.0                          # wait after stop before grabbing a frame
+  speed_durations_s: [0.3, 0.6]          # two move lengths, speed is the slope so start and stop delays cancel
+  speed_repeats: 3
+  delay_repeats: 5
+  move_check_px: 5.0                     # image shift that counts as the camera moved in the move test
+  delay_shift_px: 2.0                    # image shift that counts as motion started
+  delay_timeout_s: 3.0
+  analysis_width: 640                    # frames are resized to this width for shift measurement
+  orb_features: 2000
+
+sim:
+  window_frac: 0.4
+  control_hz: 10
+  scale_speed_by_frame_dt: true          # camera px per step uses real step time, fixes 14 and 25 fps sequences
+  use_delay: true                        # false for the train without delay ablation
+  max_lost_steps: 30
+  min_track_len: 150
+  min_visibility: 0.25
+  jerk_penalty: 0.05
+  lost_penalty: 5.0
+  train_seqs: ["MOT17-02-FRCNN", "MOT17-04-FRCNN", "MOT17-05-FRCNN", "MOT17-10-FRCNN"]
+  val_seqs: ["MOT17-09-FRCNN"]
+  test_seqs: ["MOT17-11-FRCNN", "MOT17-13-FRCNN"]
+
+detector:
+  model: "yolov8m.pt"
+  conf: 0.3
+  tracker: "bytetrack.yaml"
+
+ppo:
+  total_timesteps: 1000000
+  n_envs: 8
+  learning_rate: 0.0003
+  n_steps: 1024
+  batch_size: 256
+  gamma: 0.99
+  device: "cuda"
+
+grounding:
+  clip_model: "ViT-B-32"
+  clip_pretrained: "laion2b_s34b_b79k"
+  regrounding_steps: 20
+
+live:
+  control_hz: 10
+  camera_index_or_url: 0
