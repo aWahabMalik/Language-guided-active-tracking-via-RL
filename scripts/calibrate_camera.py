@@ -11,11 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.config import load_config  # noqa: E402
 from src.ptz.camera import PTZCamera  # noqa: E402
 
-# name, pan_dir, tilt_dir, ordered so the camera ends near where it started
-DIRECTIONS = [
-    ("right", 1, 0), ("left", -1, 0), ("down", 0, 1), ("up", 0, -1),
-    ("right-down", 1, 1), ("left-up", -1, -1), ("right-up", 1, -1), ("left-down", -1, 1),
-]
+# name, pan_dir, tilt_dir, one axis at a time, ordered so the camera ends near where it started
+DIRECTIONS = [("right", 1, 0), ("left", -1, 0), ("down", 0, 1), ("up", 0, -1)]
 
 
 def small_gray(frame, width):
@@ -66,10 +63,10 @@ def sign_word(v, thr, pos, neg):
 
 
 def test_moves(camera, c):
-    print("\nMove test: the camera moves in 8 directions for", c["test_move_s"], "s each")
+    print("\nMove test: the camera moves in 4 directions for", c["test_move_s"], "s each")
     thr = c["move_check_px"]
     width = c["analysis_width"]
-    single_ok, diag_fail, wrong_sign = True, 0, False
+    all_ok, wrong_sign = True, False
     for name, p, t in DIRECTIONS:
         a = small_gray(still_frame(camera, c), width)
         pos_a = safe_position(camera)
@@ -87,24 +84,22 @@ def test_moves(camera, c):
         tilt_seen = sign_word(-shift[1], thr, "down", "up")
         pan_want = {1: "right", -1: "left", 0: "none"}[p]
         tilt_want = {1: "down", -1: "up", 0: "none"}[t]
-        ok = pan_seen == pan_want and tilt_seen == tilt_want
+        # only commanded axes are judged, panning a tilted camera also shifts the scene vertically
+        ok = (p == 0 or pan_seen == pan_want) and (t == 0 or tilt_seen == tilt_want)
         pos_txt = ""
         if pos_a is not None and pos_b is not None:
             pos_txt = f"  onvif position change ({pos_b[0] - pos_a[0]:+.3f}, {pos_b[1] - pos_a[1]:+.3f})"
         print(f"  {name:11s} shift ({shift[0]:+6.1f}, {shift[1]:+6.1f}) px  seen pan {pan_seen:5s} tilt {tilt_seen:4s}  {'OK' if ok else 'WRONG'}{pos_txt}")
         if not ok:
-            if p != 0 and t != 0:
-                diag_fail += 1
-            else:
-                single_ok = False
-            if (pan_seen != "none" and pan_seen != pan_want) or (tilt_seen != "none" and tilt_seen != tilt_want):
+            all_ok = False
+            pan_reversed = p != 0 and pan_seen not in ("none", pan_want)
+            tilt_reversed = t != 0 and tilt_seen not in ("none", tilt_want)
+            if pan_reversed or tilt_reversed:
                 wrong_sign = True
     if wrong_sign:
         print("A direction is reversed. Set camera.invert_pan or camera.invert_tilt in configs/config.yaml and run again.")
-    if single_ok and diag_fail:
-        print("Single axis moves work but diagonals do not. The camera may move one axis at a time. Tell Claude before step 4.")
-    if single_ok and not diag_fail and not wrong_sign:
-        print("All 8 directions moved correctly and the camera stopped after each one.")
+    if all_ok:
+        print("All 4 directions moved correctly and the camera stopped after each one.")
 
 
 def safe_position(camera):
@@ -155,43 +150,81 @@ def measure_fov(camera, results):
     results["vfov_deg"] = round(vfov, 2)
 
 
+def motion_profile(camera, c, pan_dir, tilt_dir):
+    # frame to frame image shift while moving, list of (seconds since command, speed along the moved axis in px/s)
+    aw = c["analysis_width"]
+    frame = still_frame(camera, c)
+    _, _, last_id = camera.read_frame_info()
+    prev = small_gray(frame, aw).astype(np.float32)
+    window = cv2.createHanningWindow(prev.shape[::-1], cv2.CV_32F)
+    samples = []
+    t0 = time.time()
+    camera.move(pan_dir, tilt_dir)
+    while time.time() - t0 < c["speed_move_s"]:
+        frame, t, fid = camera.read_frame_info()
+        if fid == last_id:
+            time.sleep(0.002)
+            continue
+        cur = small_gray(frame, aw).astype(np.float32)
+        (dx, dy), _ = cv2.phaseCorrelate(prev, cur, window)
+        # frame ids count every decoded frame, so skipped frames are accounted for
+        n = fid - last_id
+        shift = abs(dx) if pan_dir != 0 else abs(dy)
+        samples.append((t - t0, shift * camera.fps / n))
+        prev, last_id = cur, fid
+    camera.stop()
+    return samples
+
+
+def print_profile(samples, bin_s):
+    # mean speed per time bin so acceleration is visible
+    line = []
+    edges = np.arange(0, samples[-1][0] + bin_s, bin_s)
+    for lo in edges:
+        v = [s for t, s in samples if lo <= t < lo + bin_s]
+        if v:
+            line.append(f"{lo:.1f}s:{np.mean(v):.0f}")
+    print("    speed px/s by time:", " ".join(line))
+
+
 def measure_speed(camera, c, results, hfov, vfov):
-    print("\nSpeed: short moves of", c["speed_durations_s"], "s, speed is the slope so start and stop delays cancel")
-    if hfov <= 0 or vfov <= 0:
-        print("FOV is unknown. Run --fov first or fill hfov_deg and vfov_deg in the config.")
-        return
+    print(f"\nSpeed: move {c['speed_move_s']} s per run and track the image frame by frame")
     h, w = camera.read_frame().shape[:2]
     aw = c["analysis_width"]
     ah = round(h * aw / w)
-    for axis, ppd in (("pan", aw / hfov), ("tilt", ah / vfov)):
-        durs, degs = [], []
-        for d in c["speed_durations_s"]:
-            for r in range(c["speed_repeats"]):
-                sign = 1 if r % 2 == 0 else -1
-                a = small_gray(still_frame(camera, c), aw)
-                if axis == "pan":
-                    camera.move(sign, 0)
-                else:
-                    camera.move(0, sign)
-                t0 = time.time()
-                time.sleep(d)
-                t1 = time.time()
-                camera.stop()
-                b = small_gray(still_frame(camera, c), aw)
-                shift = orb_shift(a, b, c["orb_features"])
-                if shift is None:
-                    print(f"  {axis} {d}s could not measure, shorten speed_durations_s or lower move_speed")
-                    continue
-                px = abs(shift[0] if axis == "pan" else shift[1])
-                durs.append(t1 - t0)
-                degs.append(px / ppd)
-                print(f"  {axis} {t1 - t0:.2f}s moved {px:6.1f} px = {px / ppd:5.2f} deg")
-        if len(set(np.round(durs, 1))) < 2:
-            print(f"  not enough {axis} samples")
+    print(f"  stream fps {camera.fps:.1f}, speeds are in pixels of a {aw}x{ah} image")
+    for axis, size, fov in (("pan", aw, hfov), ("tilt", ah, vfov)):
+        tops, onsets, rises = [], [], []
+        for r in range(c["speed_repeats"]):
+            sign = 1 if r % 2 == 0 else -1
+            samples = motion_profile(camera, c, sign, 0) if axis == "pan" else motion_profile(camera, c, 0, sign)
+            if len(samples) < 10:
+                print(f"  {axis} run {r + 1}: too few frames")
+                continue
+            # top speed is the median over the last part of the move
+            tail = [s for t, s in samples if t >= c["speed_move_s"] * (1 - c["speed_steady_frac"])]
+            top = float(np.median(tail))
+            moving = [t for t, s in samples if s > c["speed_onset_frac"] * top]
+            near_top = [t for t, s in samples if s > 0.9 * top]
+            onset = moving[0] if moving else float("nan")
+            rise = (near_top[0] - onset) if near_top else float("nan")
+            tops.append(top)
+            onsets.append(onset)
+            rises.append(rise)
+            print(f"  {axis} run {r + 1}: top {top:.0f} px/s, starts after {onset * 1000:.0f} ms, reaches 90% after another {rise * 1000:.0f} ms")
+            if r == 0:
+                print_profile(samples, c["speed_bin_s"])
+        if not tops:
             continue
-        slope, intercept = np.polyfit(durs, degs, 1)
-        print(f"  {axis} speed {slope:.2f} deg/s (offset {intercept:+.2f} deg)")
-        results[f"{axis}_speed_deg_s"] = round(float(slope), 2)
+        top = float(np.median(tops))
+        frac = top / size
+        print(f"  {axis}: top speed {top:.0f} px/s = {frac:.3f} of the view per second, start {np.median(onsets) * 1000:.0f} ms, ramp {np.median(rises) * 1000:.0f} ms")
+        results[f"{axis}_speed_view_frac_s"] = round(frac, 4)
+        results[f"{axis}_ramp_ms"] = int(round(float(np.median(rises)) * 1000))
+        if fov > 0:
+            results[f"{axis}_speed_deg_s"] = round(frac * fov, 2)
+        else:
+            print(f"  {axis} speed in deg/s needs the FOV, run --fov or fill it in the config")
 
 
 def measure_delay(camera, c, results):
@@ -230,15 +263,78 @@ def measure_delay(camera, c, results):
         results["delay_ms"] = int(round(med))
 
 
+def frame_diff(a, b):
+    # mean absolute pixel change between two small gray frames
+    return float(np.mean(cv2.absdiff(a, b)))
+
+
+def run_until_still(camera, c, pan_dir, tilt_dir):
+    # move until the image stops changing (end stop), return video times of first and last motion
+    aw = c["analysis_width"]
+    prev = small_gray(still_frame(camera, c), aw)
+    last_id = camera.read_frame_info()[2]
+    t0 = time.time()
+    first, last = None, None
+    camera.move(pan_dir, tilt_dir)
+    try:
+        while time.time() - t0 < c["sweep_timeout_s"]:
+            frame, t, fid = camera.read_frame_info()
+            if fid == last_id or t <= t0:
+                time.sleep(0.002)
+                continue
+            last_id = fid
+            cur = small_gray(frame, aw)
+            if frame_diff(prev, cur) > c["sweep_motion_diff"]:
+                if first is None:
+                    first = t
+                last = t
+            elif last is not None and t - last > c["sweep_still_s"]:
+                break
+            prev = cur
+    finally:
+        camera.stop()
+    return first, last, t0
+
+
+def measure_sweep(camera, c, cam_cfg, results):
+    print("\nSweep: move from one end stop to the other and time it from the video")
+    print("Start and end are both seen in the video, so the command delay cancels out.")
+    for axis, range_deg, sign_dirs in (("pan", cam_cfg["pan_range_deg"], ((1, 0), (-1, 0))),
+                                       ("tilt", cam_cfg["tilt_range_deg"], ((0, 1), (0, -1)))):
+        speeds = []
+        print(f"  {axis}: going to the first end stop")
+        run_until_still(camera, c, *sign_dirs[0])
+        for r in range(c["sweep_repeats"]):
+            d = sign_dirs[(r + 1) % 2]
+            first, last, _ = run_until_still(camera, c, *d)
+            if first is None or last is None or last - first < 1.0:
+                print(f"  {axis} sweep {r + 1}: no clear motion seen")
+                continue
+            dur = last - first
+            speeds.append(range_deg / dur)
+            print(f"  {axis} sweep {r + 1}: {dur:.2f} s over {range_deg} deg = {speeds[-1]:.2f} deg/s")
+        if speeds:
+            sp = float(np.median(speeds))
+            results[f"{axis}_speed_deg_s"] = round(sp, 2)
+            print(f"  {axis}: median {sp:.2f} deg/s")
+        # back to the middle of the range
+        if speeds:
+            back = sign_dirs[c["sweep_repeats"] % 2]
+            camera.move(*back)
+            time.sleep(range_deg / 2 / sp)
+            camera.stop()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--preview", action="store_true", help="show the live stream")
-    parser.add_argument("--test_moves", action="store_true", help="move in 8 directions and check each one")
+    parser.add_argument("--test_moves", action="store_true", help="move in 4 directions and check each one")
     parser.add_argument("--fov", action="store_true", help="measure the field of view")
     parser.add_argument("--speed", action="store_true", help="measure pan and tilt speed")
     parser.add_argument("--delay", action="store_true", help="measure command to motion delay")
+    parser.add_argument("--sweep", action="store_true", help="measure pan and tilt speed by timing end stop to end stop")
     args = parser.parse_args()
-    if not (args.preview or args.test_moves or args.fov or args.speed or args.delay):
+    if not (args.preview or args.test_moves or args.fov or args.speed or args.delay or args.sweep):
         parser.print_help()
         return
 
@@ -261,6 +357,8 @@ def main():
             measure_speed(camera, c, results, hfov, vfov)
         if args.delay:
             measure_delay(camera, c, results)
+        if args.sweep:
+            measure_sweep(camera, c, cfg["camera"], results)
     finally:
         camera.close()
         cv2.destroyAllWindows()

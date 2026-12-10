@@ -43,16 +43,22 @@ class PTZCamera:
         self.loop = asyncio.new_event_loop()
         self.loop_thread = threading.Thread(target=self.loop.run_forever, daemon=True)
         self.loop_thread.start()
-        self._connect()
 
+        self.onvif = None
+        self.ptz = None
         self.cap = None
         self.frame = None
         self.frame_time = 0.0
         self.frame_id = 0
         self.lock = threading.Lock()
         self.running = False
-        if open_stream:
-            self._open_stream(cam)
+        try:
+            self._connect()
+            if open_stream:
+                self._open_stream(cam)
+        except Exception:
+            self.close()
+            raise
 
     def _run(self, coro):
         future = asyncio.run_coroutine_threadsafe(asyncio.wait_for(coro, self.timeout), self.loop)
@@ -64,23 +70,30 @@ class PTZCamera:
         e = self.entry
         print(f"Connecting to camera {e['id']} at {e['host']}:{e.get('port', 80)}")
 
+        async def make_camera():
+            # created inside the loop because it opens aiohttp sessions
+            # adjust_time handles a camera clock that reset after a power cut
+            return ONVIFCamera(e["host"], e.get("port", 80), e["username"], e["password"], adjust_time=True)
+
         async def connect():
-            camera = ONVIFCamera(e["host"], e.get("port", 80), e["username"], e["password"])
-            await camera.update_xaddrs()
-            media = await camera.create_media_service()
+            await self.onvif.update_xaddrs()
+            media = await self.onvif.create_media_service()
             profiles = await media.GetProfiles()
             if not profiles:
                 raise RuntimeError("Camera returned no media profiles")
-            ptz = await camera.create_ptz_service()
-            return camera, media, ptz, profiles
+            ptz = await self.onvif.create_ptz_service()
+            return media, ptz, profiles
 
-        self.onvif, self.media, self.ptz, self.profiles = self._run(connect())
+        self.onvif = self._run(make_camera())
+        self.media, self.ptz, self.profiles = self._run(connect())
         self.profile_token = self.profiles[0].token
 
     def move(self, pan_dir, tilt_dir):
         # pan_dir +1 is right, tilt_dir +1 is down, same as image coordinates
         if pan_dir not in (-1, 0, 1) or tilt_dir not in (-1, 0, 1):
             raise ValueError("pan_dir and tilt_dir must be -1, 0 or 1")
+        if pan_dir != 0 and tilt_dir != 0:
+            raise ValueError("this camera moves one axis at a time, pan_dir or tilt_dir must be 0")
         if pan_dir == 0 and tilt_dir == 0:
             self.stop()
             return
@@ -109,10 +122,12 @@ class PTZCamera:
 
     def _stream_url(self, cam):
         if cam["stream_url"]:
-            return cam["stream_url"]
-        token = self.profiles[cam["stream_profile_index"]].token
-        request = {"StreamSetup": {"Stream": "RTP-Unicast", "Transport": {"Protocol": "RTSP"}}, "ProfileToken": token}
-        url = self._run(self.media.GetStreamUri(request)).Uri
+            # fixed rtsp url, {host} is filled from cameras.yaml
+            url = cam["stream_url"].format(host=self.entry["host"])
+        else:
+            token = self.profiles[cam["stream_profile_index"]].token
+            request = {"StreamSetup": {"Stream": "RTP-Unicast", "Transport": {"Protocol": "RTSP"}}, "ProfileToken": token}
+            url = self._run(self.media.GetStreamUri(request)).Uri
         # put the login into the rtsp url
         p = urlparse(url)
         login = f"{quote(self.entry['username'], safe='')}:{quote(self.entry['password'], safe='')}"
@@ -125,6 +140,7 @@ class PTZCamera:
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         if not self.cap.isOpened():
             raise RuntimeError("Could not open the video stream")
+        self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 25.0
         self.running = True
         self.reader = threading.Thread(target=self._read_loop, daemon=True)
         self.reader.start()
@@ -157,18 +173,22 @@ class PTZCamera:
             return frame, self.frame_time, self.frame_id
 
     def close(self):
-        try:
-            self.stop()
-        except Exception as ex:
-            print("Stop on close failed:", ex)
-        self.running = False
-        if self.cap is not None:
+        if self.ptz is not None:
+            try:
+                self.stop()
+            except Exception as ex:
+                print("Stop on close failed:", repr(ex))
+        if self.running:
+            self.running = False
             self.reader.join(timeout=1.0)
+        if self.cap is not None:
             self.cap.release()
-        try:
-            self._run(self.onvif.close())
-        except Exception:
-            pass
+        if self.onvif is not None:
+            try:
+                self._run(self.onvif.close())
+            except Exception:
+                pass
+            self.onvif = None
         self.loop.call_soon_threadsafe(self.loop.stop)
 
     def __enter__(self):

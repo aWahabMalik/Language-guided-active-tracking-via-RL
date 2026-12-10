@@ -10,23 +10,36 @@ camera:
   move_speed: 1.0                        # ONVIF velocity used for every move, 0 to 1
   invert_pan: false                      # set true if pan right moves the camera left
   invert_tilt: false                     # set true if tilt down moves the camera up
-  stream_url: ""                         # empty means ask the camera over ONVIF
+  stream_url: "rtsp://{host}:554/Streaming/Channels/101?transportmode=unicast&profile=Profile_1"   # main stream, empty means ask over ONVIF
   stream_profile_index: 0                # media profile for the video stream, 1 is often the substream
-  pan_speed_deg_s: 0.0      # fill from step 1
-  tilt_speed_deg_s: 0.0     # fill from step 1
-  hfov_deg: 0.0             # fill from step 1
-  vfov_deg: 0.0             # fill from step 1
-  delay_ms: 0               # fill from step 1
+  pan_range_deg: 345        # datasheet DS-2DE2C400MWG-E, end stop to end stop
+  tilt_range_deg: 80        # datasheet
+  pan_speed_deg_s: 25.0     # datasheet, sweep measured 24.6 to 29.0
+  tilt_speed_deg_s: 20.0    # datasheet, sweep measured 14.3 to 20.6
+  hfov_deg: 70.0            # datasheet, 4 mm lens
+  vfov_deg: 35.0            # datasheet, 4 mm lens
+  delay_ms: 1270            # measured, command to visible motion in the stream
+  pan_speed_view_frac_s: 0.357   # pan_speed_deg_s / hfov_deg
+  tilt_speed_view_frac_s: 0.571  # tilt_speed_deg_s / vfov_deg
+  pan_ramp_ms: 0               # not measured reliably, sim uses instant start
+  tilt_ramp_ms: 0              # not measured reliably
 
 calib:
-  test_move_s: 1.0                       # duration of each direction in the move test
+  test_move_s: 0.6                       # duration of each direction in the move test
   settle_s: 1.0                          # wait after stop before grabbing a frame
-  speed_durations_s: [0.3, 0.6]          # two move lengths, speed is the slope so start and stop delays cancel
-  speed_repeats: 3
+  speed_move_s: 4.0                      # length of each speed run
+  speed_steady_frac: 0.3                 # last part of the run used for top speed
+  speed_onset_frac: 0.2                  # share of top speed that counts as started
+  speed_bin_s: 0.1                       # time bin for the printed speed profile
+  speed_repeats: 4                       # even, so the camera ends where it started
   delay_repeats: 5
   move_check_px: 5.0                     # image shift that counts as the camera moved in the move test
   delay_shift_px: 2.0                    # image shift that counts as motion started
   delay_timeout_s: 3.0
+  sweep_repeats: 2                       # end to end sweeps per axis
+  sweep_motion_diff: 1.0                 # mean gray change between frames that counts as moving, still image is about 0
+  sweep_still_s: 1.5                     # no change for this long means the end stop was reached
+  sweep_timeout_s: 40.0                  # safety limit per sweep
   analysis_width: 640                    # frames are resized to this width for shift measurement
   orb_features: 2000
 
