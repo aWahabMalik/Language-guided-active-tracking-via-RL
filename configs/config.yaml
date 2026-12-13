@@ -1,5 +1,6 @@
 paths:
   mot17_dir: "data/MOT17/train"
+  mot17_url: "https://motchallenge.net/data/MOT17.zip"
   cache_dir: "data/cache"
   output_dir: "outputs"
 
