@@ -1,8 +1,8 @@
 # Data, outputs and model weights
-data/
-MOT17/
-outputs/
-runs/
+/data/
+/MOT17/
+/outputs/
+/runs/
 *.pt
 *.pth
 *.zip

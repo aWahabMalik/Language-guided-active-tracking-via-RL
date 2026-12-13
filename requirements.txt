@@ -3,6 +3,7 @@
 torch
 torchvision
 ultralytics
+lap
 open_clip_torch
 gymnasium
 stable-baselines3

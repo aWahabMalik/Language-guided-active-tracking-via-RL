@@ -62,6 +62,9 @@ detector:
   model: "yolov8m.pt"
   conf: 0.3
   tracker: "bytetrack.yaml"
+  imgsz: 1280                # inference size, 640 misses small far people in 1920x1080 frames
+  person_class: 0            # COCO person
+  match_iou: 0.5             # detection counts as the ground truth target above this IoU
 
 ppo:
   total_timesteps: 1000000
