@@ -128,6 +128,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--show", action="store_true", help="play each episode in a cv2 window")
     parser.add_argument("--episode", type=int, default=None, help="test episode index, default from config")
+    parser.add_argument("--controllers", nargs="+", default=list(CONTROLLERS), help="center kalman pid ppo")
     args = parser.parse_args()
     cfg = load_config()
     env = SimCameraEnv(cfg, cfg["sim"]["test_seqs"])
@@ -135,12 +136,13 @@ def main():
     e = env.episodes[ep]
     print(f"Test episode {ep}: {env.seqs[e['seq']]['info']['name']} track {e['track']}, delay {env.delay_steps} steps")
     out_dir = repo_path(cfg["paths"]["output_dir"]) / "videos"
-    for name, cls in CONTROLLERS.items():
-        ctrl = cls(cfg)
+    from src.eval.evaluate import make_controller
+    for name in args.controllers:
+        ctrl = make_controller(name, cfg)
         out = out_dir / f"{name}_test.mp4"
         ret, steps, stats = render_episode(env, ctrl, out, episode=ep, show=args.show)
         print(f"{name:7s} {steps:4d} steps, return {ret:7.1f}, in view {stats['in_view']:.0%}, "
-              f"action changes {stats['changes']:.0%}, {'lost' if stats['lost'] else 'track ended'}, saved {out.name}")
+              f"action changes {stats['changes']:.0%}, {'skipped' if stats['skipped'] else 'lost' if stats['lost'] else 'track ended'}, saved {out.name}")
     cv2.destroyAllWindows()
 
 

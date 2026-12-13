@@ -1,4 +1,5 @@
 import argparse
+import copy
 import time
 
 import numpy as np
@@ -7,7 +8,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback, CheckpointCallback
 from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.vec_env import DummyVecEnv
+from stable_baselines3.common.vec_env import DummyVecEnv, VecFrameStack
 
 from src.config import load_config, repo_path
 from src.env.sim_camera_env import SimCameraEnv
@@ -16,23 +17,40 @@ from src.eval.metrics import summarize
 
 
 class PPOPolicy:
-    # wraps a trained model so it has the same interface as the baselines
+    # wraps a trained model so it has the same interface as the baselines, stacks past states like VecFrameStack
     name = "ppo"
 
     def __init__(self, model):
         self.model = model
+        self.size = model.observation_space.shape[0]
+        self.stack = None
 
     def reset(self):
-        pass
+        self.stack = None
 
     def __call__(self, obs):
-        action, _ = self.model.predict(obs, deterministic=True)
+        if self.stack is None:
+            self.stack = np.zeros(self.size, dtype=np.float32)
+        # newest state at the end, older ones shift left, zeros before the episode start
+        n = len(obs)
+        self.stack = np.roll(self.stack, -n)
+        self.stack[-n:] = obs
+        action, _ = self.model.predict(self.stack, deterministic=True)
         return int(action)
 
 
 def load_ppo(cfg, path=None):
     model = PPO.load(str(repo_path(path or cfg["ppo"]["best_model"])), device="cpu")
     return PPOPolicy(model)
+
+
+def apply_overrides(cfg, overrides):
+    # copy of the config with "section.key" values replaced
+    cfg = copy.deepcopy(cfg)
+    for key, value in (overrides or {}).items():
+        section, name = key.split(".")
+        cfg[section][name] = value
+    return cfg
 
 
 def pick_device(cfg):
@@ -46,11 +64,11 @@ class ValCallback(BaseCallback):
     # runs the policy over every validation target, logs metrics and keeps the best model by in-view ratio
     def __init__(self, cfg, best_path):
         super().__init__()
-        self.cfg = cfg
         self.env = SimCameraEnv(cfg, cfg["sim"]["val_seqs"])
         self.freq = cfg["ppo"]["eval_freq"]
         self.best_path = best_path
         self.best = -1.0
+        self.best_step = 0
         self.next_eval = self.freq
 
     def _on_step(self):
@@ -65,7 +83,7 @@ class ValCallback(BaseCallback):
         ep_rew = [e["r"] for e in self.model.ep_info_buffer]
         mark = ""
         if s["in_view"] > self.best:
-            self.best = s["in_view"]
+            self.best, self.best_step = s["in_view"], self.num_timesteps
             self.model.save(str(self.best_path))
             mark = "  best, saved"
         print(f"  {self.num_timesteps:8d} steps  train reward {np.mean(ep_rew) if ep_rew else float('nan'):7.1f}  "
@@ -74,8 +92,11 @@ class ValCallback(BaseCallback):
 
 
 def make_env(cfg):
-    return make_vec_env(lambda: Monitor(SimCameraEnv(cfg, cfg["sim"]["train_seqs"])), n_envs=cfg["ppo"]["n_envs"],
-                        seed=cfg["ppo"]["seed"], vec_env_cls=DummyVecEnv)
+    env = make_vec_env(lambda: Monitor(SimCameraEnv(cfg, cfg["sim"]["train_seqs"])), n_envs=cfg["ppo"]["n_envs"],
+                       seed=cfg["ppo"]["seed"], vec_env_cls=DummyVecEnv)
+    if cfg["ppo"]["frame_stack"] > 1:
+        env = VecFrameStack(env, cfg["ppo"]["frame_stack"])
+    return env
 
 
 def make_model(cfg, env, device, log_dir=None):
@@ -98,28 +119,23 @@ def benchmark(cfg):
         print(f"{device:5s} {n} steps in {dt:6.1f} s = {n / dt:6.0f} steps/s, 1M steps would take about {1e6 / (n / dt) / 60:.0f} min")
 
 
-def train(cfg):
+def train(cfg, run_dir):
+    # trains one run into run_dir, returns best validation in-view ratio and the step it was reached
     device = pick_device(cfg)
     p = cfg["ppo"]
-    model_dir = repo_path(p["model_dir"])
-    model_dir.mkdir(parents=True, exist_ok=True)
+    run_dir = repo_path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
     env = make_env(cfg)
-    print(f"Train episodes {len(env.envs[0].unwrapped.episodes)}, {p['n_envs']} envs, {p['total_timesteps']} steps")
-    model = make_model(cfg, env, device, str(model_dir / "tb"))
-    callbacks = [ValCallback(cfg, repo_path(p["best_model"])),
-                 CheckpointCallback(max(p["checkpoint_freq"] // p["n_envs"], 1), str(model_dir / "checkpoints"), name_prefix="ppo")]
+    print(f"Train episodes {len(env.unwrapped.envs[0].unwrapped.episodes)}, {p['n_envs']} envs, {p['total_timesteps']} steps, "
+          f"frame stack {p['frame_stack']}, delay {'on' if cfg['sim']['use_delay'] else 'off'}")
+    model = make_model(cfg, env, device, str(run_dir / "tb"))
+    val = ValCallback(cfg, run_dir / "best_model.zip")
+    ckpt = CheckpointCallback(max(p["checkpoint_freq"] // p["n_envs"], 1), str(run_dir / "checkpoints"), name_prefix="ppo")
     t0 = time.time()
-    model.learn(total_timesteps=p["total_timesteps"], callback=callbacks, tb_log_name="ppo")
-    model.save(str(model_dir / "final_model"))
-    print(f"Training done in {(time.time() - t0) / 60:.1f} min, best val in view {callbacks[0].best:.1%}")
-
-    # test the best model next to the baselines
-    from src.eval.evaluate import evaluate
-    rows = evaluate(cfg, "ppo", load_ppo(cfg), cfg["sim"]["test_seqs"])
-    import pandas as pd
-    s = pd.DataFrame([dict(controller="ppo", **summarize(rows))])
-    print("\nTest split, best PPO model:")
-    print_table(s)
+    model.learn(total_timesteps=p["total_timesteps"], callback=[val, ckpt], tb_log_name="ppo")
+    model.save(str(run_dir / "final_model"))
+    print(f"Training done in {(time.time() - t0) / 60:.1f} min, best val in view {val.best:.1%} at {val.best_step} steps")
+    return val.best, val.best_step
 
 
 def main():
@@ -129,8 +145,14 @@ def main():
     cfg = load_config()
     if args.benchmark:
         benchmark(cfg)
-    else:
-        train(cfg)
+        return
+    run_dir = repo_path(cfg["ppo"]["model_dir"])
+    train(cfg, run_dir)
+    from src.eval.evaluate import evaluate
+    import pandas as pd
+    rows = evaluate(cfg, "ppo", load_ppo(cfg, run_dir / "best_model.zip"), cfg["sim"]["test_seqs"])
+    print("\nTest split, best model of this run:")
+    print_table(pd.DataFrame([dict(controller="ppo", **summarize(rows))]))
 
 
 if __name__ == "__main__":

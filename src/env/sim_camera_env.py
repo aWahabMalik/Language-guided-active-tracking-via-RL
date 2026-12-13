@@ -212,6 +212,7 @@ def render_episode(env, policy, out_path, episode=None, show=False):
     total, steps, done, term = 0.0, 0, False, False
     in_view = changes = 0
     action = 0
+    skipped = False
     while True:
         img = cv2.resize(cv2.imread(str(seq["paths"][info["frame"] - 1])), size)
         draw_view(img, env, info, scale, steps, action, total)
@@ -219,6 +220,7 @@ def render_episode(env, policy, out_path, episode=None, show=False):
         if show:
             cv2.imshow("sim camera", img)
             if cv2.waitKey(int(1000 / env.control_hz)) & 0xFF == ord("q"):
+                skipped = True
                 break
         if done:
             if show:
@@ -235,7 +237,7 @@ def render_episode(env, policy, out_path, episode=None, show=False):
     writer.release()
     if show:
         cv2.destroyWindow("sim camera")
-    stats = {"in_view": in_view / max(steps, 1), "changes": changes / max(steps, 1), "lost": term}
+    stats = {"in_view": in_view / max(steps, 1), "changes": changes / max(steps, 1), "lost": term, "skipped": skipped}
     return total, steps, stats
 
 
