@@ -10,9 +10,12 @@ from src.eval.metrics import episode_metrics, summarize
 
 
 def make_controller(name, cfg):
-    # baselines by name, PPO is added in step 7
+    # baselines by name, ppo loads the best model from training
+    if name == "ppo":
+        from src.rl.train_ppo import load_ppo
+        return load_ppo(cfg)
     if name not in CONTROLLERS:
-        raise ValueError(f"unknown controller {name}, choose from {list(CONTROLLERS)}")
+        raise ValueError(f"unknown controller {name}, choose from {list(CONTROLLERS) + ['ppo']}")
     return CONTROLLERS[name](cfg)
 
 

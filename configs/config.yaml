@@ -87,7 +87,18 @@ ppo:
   n_steps: 1024
   batch_size: 256
   gamma: 0.99
-  device: "cuda"
+  device: "cpu"                         # cpu was 2.3x faster than cuda for this small MLP (step 7 benchmark)
+  gae_lambda: 0.95
+  n_epochs: 10
+  clip_range: 0.2
+  ent_coef: 0.01                        # entropy bonus, keeps exploring early on
+  net_arch: [64, 64]
+  seed: 0
+  eval_freq: 20000                      # steps between validation runs
+  checkpoint_freq: 100000
+  benchmark_steps: 20000                # steps per device for the cpu vs cuda timing
+  model_dir: "outputs/ppo"
+  best_model: "outputs/ppo/best_model.zip"
 
 grounding:
   clip_model: "ViT-B-32"
