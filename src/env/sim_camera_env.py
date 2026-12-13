@@ -201,13 +201,16 @@ def render_episode(env, policy, out_path, episode=None, show=False):
     # mp4 of one episode, show=True also plays it in a cv2 window (q to stop)
     options = {"episode": episode} if episode is not None else None
     obs, info = env.reset(options=options)
+    if hasattr(policy, "reset"):
+        policy.reset()
     seq = env.seqs[env.ep["seq"]]
     scale = env.cfg["sim"]["render_width"] / env.W
     size = (env.cfg["sim"]["render_width"], int(round(env.H * scale)))
     out_path = repo_path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     writer = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*"mp4v"), env.control_hz, size)
-    total, steps, done = 0.0, 0, False
+    total, steps, done, term = 0.0, 0, False, False
+    in_view = changes = 0
     action = 0
     while True:
         img = cv2.resize(cv2.imread(str(seq["paths"][info["frame"] - 1])), size)
@@ -221,20 +224,26 @@ def render_episode(env, policy, out_path, episode=None, show=False):
             if show:
                 cv2.waitKey(1000)
             break
-        action = int(policy(obs))
+        new_action = int(policy(obs))
+        changes += new_action != action
+        action = new_action
         obs, r, term, trunc, info = env.step(action)
         total += r
         steps += 1
+        in_view += info["in_view"]
         done = term or trunc
     writer.release()
     if show:
         cv2.destroyWindow("sim camera")
-    return total, steps
+    stats = {"in_view": in_view / max(steps, 1), "changes": changes / max(steps, 1), "lost": term}
+    return total, steps, stats
 
 
 def run_episode(env, policy, episode=None):
     options = {"episode": episode} if episode is not None else None
     obs, info = env.reset(options=options)
+    if hasattr(policy, "reset"):
+        policy.reset()
     total, steps, in_view, term = 0.0, 0, 0, False
     while True:
         obs, r, term, trunc, info = env.step(policy(obs))
@@ -270,7 +279,7 @@ def main():
               f"in view {ratio:.0%}, {'lost' if term else 'track ended'}")
     if not args.show:
         out = repo_path(cfg["paths"]["output_dir"]) / "videos" / "random_episode.mp4"
-        ret, steps = render_episode(env, policy, out)
+        ret, steps, _ = render_episode(env, policy, out)
         print(f"Saved {out} ({steps} steps, return {ret:.1f})")
 
 

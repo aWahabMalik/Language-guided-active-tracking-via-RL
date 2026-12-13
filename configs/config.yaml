@@ -61,6 +61,17 @@ sim:
   val_seqs: ["MOT17-09-FRCNN"]
   test_seqs: ["MOT17-11-FRCNN", "MOT17-13-FRCNN"]
 
+baselines:
+  dead_zone: 0.15                       # center error in half windows below which the camera stops
+  kalman_q_pos: 0.0001                  # process noise, position, half windows per step squared
+  kalman_q_vel: 0.0001                  # process noise, velocity
+  kalman_r: 0.01                        # measurement noise of the detection center
+  pid_kp: 1.0
+  pid_ki: 0.0
+  pid_kd: 2.0
+  pid_threshold: 0.15                   # PID output below this means stop
+  episode: 0                            # test episode used for the step 5 videos
+
 detector:
   model: "yolov8m.pt"
   conf: 0.3
