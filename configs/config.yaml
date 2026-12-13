@@ -54,6 +54,9 @@ sim:
   min_visibility: 0.25
   jerk_penalty: 0.05
   lost_penalty: 5.0
+  vel_clip: 3.0                          # target velocity in half windows per second, clipped
+  obs_pending_actions: true              # add mean pan and tilt of commands still in the delay queue
+  render_width: 960                      # width of rendered episode videos
   train_seqs: ["MOT17-02-FRCNN", "MOT17-04-FRCNN", "MOT17-05-FRCNN", "MOT17-10-FRCNN"]
   val_seqs: ["MOT17-09-FRCNN"]
   test_seqs: ["MOT17-11-FRCNN", "MOT17-13-FRCNN"]
