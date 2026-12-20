@@ -181,7 +181,7 @@ def draw_box(img, box, scale, color, thick=2):
     cv2.rectangle(img, (int(x), int(y)), (int(x + w), int(y + h)), color, thick)
 
 
-def draw_view(img, env, info, scale, steps, action, total):
+def draw_view(img, env, info, scale, steps, action, total, caption=None):
     # window (yellow), ground truth (green), visible detection (red), and a status line
     cx, cy, ww, wh = info["window"]
     draw_box(img, (cx - ww / 2, cy - wh / 2, ww, wh), scale, (0, 255, 255), 3)
@@ -192,12 +192,14 @@ def draw_view(img, env, info, scale, steps, action, total):
     lines = [f"{info['seq']} track {info['track']} frame {info['frame']} step {steps}",
              f"command {ACTION_NAMES[action]}  applied {ACTION_NAMES[ACTIONS.index(env.motion)]}  return {total:.1f}",
              f"in view {'yes' if info['in_view'] else 'NO'}  detected {'yes' if info['visible'] else 'no'}  out of view {env.out_steps} steps"]
+    if caption:
+        lines.append(caption)
     for i, t in enumerate(lines):
         cv2.putText(img, t, (10, 25 + 25 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
         cv2.putText(img, t, (10, 25 + 25 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
 
 
-def render_episode(env, policy, out_path, episode=None, show=False):
+def render_episode(env, policy, out_path, episode=None, show=False, caption=None):
     # mp4 of one episode, show=True also plays it in a cv2 window (q to stop)
     options = {"episode": episode} if episode is not None else None
     obs, info = env.reset(options=options)
@@ -215,7 +217,7 @@ def render_episode(env, policy, out_path, episode=None, show=False):
     skipped = False
     while True:
         img = cv2.resize(cv2.imread(str(seq["paths"][info["frame"] - 1])), size)
-        draw_view(img, env, info, scale, steps, action, total)
+        draw_view(img, env, info, scale, steps, action, total, caption)
         writer.write(img)
         if show:
             cv2.imshow("sim camera", img)

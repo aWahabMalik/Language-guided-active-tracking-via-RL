@@ -69,10 +69,11 @@ def query_targets(cfg):
             seq = seqs[ep["seq"]]
             dets = np.load(cache_dir / f"{seq['info']['name']}.npz")["dets"]
             frame = next(int(f) for f in ep["frames"] if int(f) in ep["dets"])
-            cand = dets[dets[:, 0] == frame][:, 2:6]
+            rows_f = dets[dets[:, 0] == frame]
+            cand = rows_f[:, 2:6]
             correct = int(np.argmin(np.abs(cand - ep["dets"][frame]).sum(axis=1)))
             rows.append({"split": split, "sequence": seq["info"]["name"], "frame": frame, "track_id": int(ep["track"]),
-                         "boxes": cand, "correct": correct, "path": seq["paths"][frame - 1]})
+                         "boxes": cand, "tids": rows_f[:, 1].astype(int), "correct": correct, "path": seq["paths"][frame - 1]})
     return rows
 
 

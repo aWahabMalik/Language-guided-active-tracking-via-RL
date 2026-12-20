@@ -122,6 +122,10 @@ grounding:
   query_frames_dir: "outputs/queries"  # helper images with each target marked
   query_splits: ["test", "val"]        # targets that get a query, 28 test + 13 val
 
+pipeline:
+  controllers: ["ppo", "kalman"]       # controllers run after grounding
+  example_videos: 2                    # successful episodes saved as video
+
 live:
   control_hz: 10
   camera_index_or_url: 0

@@ -1,42 +1,42 @@
 sequence,frame,track_id,query
-MOT17-11-FRCNN,1,1,
-MOT17-11-FRCNN,1,5,
-MOT17-11-FRCNN,1,6,
-MOT17-11-FRCNN,259,7,
-MOT17-11-FRCNN,376,10,
-MOT17-11-FRCNN,142,13,
-MOT17-11-FRCNN,1,14,
-MOT17-11-FRCNN,7,25,
-MOT17-11-FRCNN,347,31,
-MOT17-11-FRCNN,250,32,
-MOT17-11-FRCNN,438,39,
-MOT17-11-FRCNN,92,80,
-MOT17-13-FRCNN,1,4,
-MOT17-13-FRCNN,1,7,
-MOT17-13-FRCNN,9,17,
-MOT17-13-FRCNN,145,18,
-MOT17-13-FRCNN,506,28,
-MOT17-13-FRCNN,56,33,
-MOT17-13-FRCNN,18,35,
-MOT17-13-FRCNN,171,39,
-MOT17-13-FRCNN,601,42,
-MOT17-13-FRCNN,42,47,
-MOT17-13-FRCNN,1,49,
-MOT17-13-FRCNN,96,50,
-MOT17-13-FRCNN,210,133,
-MOT17-13-FRCNN,301,151,
-MOT17-13-FRCNN,343,155,
-MOT17-13-FRCNN,267,163,
-MOT17-09-FRCNN,367,6,
-MOT17-09-FRCNN,62,7,
-MOT17-09-FRCNN,139,8,
-MOT17-09-FRCNN,151,10,
-MOT17-09-FRCNN,201,11,
-MOT17-09-FRCNN,208,12,
-MOT17-09-FRCNN,226,13,
-MOT17-09-FRCNN,1,19,
-MOT17-09-FRCNN,33,20,
-MOT17-09-FRCNN,1,21,
-MOT17-09-FRCNN,1,22,
-MOT17-09-FRCNN,28,23,
-MOT17-09-FRCNN,191,29,
+MOT17-11-FRCNN,1,1,a man in a red shirt and beige pants
+MOT17-11-FRCNN,1,5,a woman in a black top and shorts
+MOT17-11-FRCNN,1,6,a person in a red shirt and light green shorts
+MOT17-11-FRCNN,259,7,a woman in a long black dress
+MOT17-11-FRCNN,376,10,a man in a green shirt and black cap
+MOT17-11-FRCNN,142,13,a man in a light blue shirt and tie
+MOT17-11-FRCNN,1,14,a man in a white shirt and dark jeans
+MOT17-11-FRCNN,7,25,a man in a black patterned vest and black pants
+MOT17-11-FRCNN,347,31,a woman in a black abaya and headscarf
+MOT17-11-FRCNN,250,32,a person in a black shirt and black cap
+MOT17-11-FRCNN,438,39,a bald man in a white striped shirt
+MOT17-11-FRCNN,92,80,a man in a white shirt and grey pants
+MOT17-13-FRCNN,1,4,a person in a blue jacket with a red backpack
+MOT17-13-FRCNN,1,7,a person in a dark jacket and grey pants
+MOT17-13-FRCNN,9,17,a person in a black coat
+MOT17-13-FRCNN,145,18,a person in a dark red shirt sitting
+MOT17-13-FRCNN,506,28,a man in a black jacket and dark pants
+MOT17-13-FRCNN,56,33,a person in a grey jacket and dark pants
+MOT17-13-FRCNN,18,35,a person in a pink jacket
+MOT17-13-FRCNN,171,39,a man in a white shirt and grey pants
+MOT17-13-FRCNN,601,42,a man in a dark shirt and brown pants
+MOT17-13-FRCNN,42,47,a person in a brown top with a white bag
+MOT17-13-FRCNN,1,49,a person in a dark red jacket
+MOT17-13-FRCNN,96,50,a person in a brown jacket
+MOT17-13-FRCNN,210,133,a person in a light yellow shirt
+MOT17-13-FRCNN,301,151,a man in a black suit
+MOT17-13-FRCNN,343,155,a man in a black jacket
+MOT17-13-FRCNN,267,163,a man in a dark grey jacket and light grey pants
+MOT17-09-FRCNN,367,6,a woman in a grey t-shirt carrying a white bag
+MOT17-09-FRCNN,62,7,a person in a dark shirt sitting at a table
+MOT17-09-FRCNN,139,8,a woman in a light green shirt with a brown bag
+MOT17-09-FRCNN,151,10,a girl with curly hair in denim shorts
+MOT17-09-FRCNN,201,11,a woman in a white sweater and black pants
+MOT17-09-FRCNN,208,12,a woman in a white shirt and sunglasses
+MOT17-09-FRCNN,226,13,a woman in a pink shirt and black pants
+MOT17-09-FRCNN,1,19,an old woman in a green shirt with a black bag
+MOT17-09-FRCNN,33,20,a man in a blue shirt and white hat
+MOT17-09-FRCNN,1,21,a little girl in a yellow dress and red shoes
+MOT17-09-FRCNN,1,22,a woman in a grey blazer and jeans
+MOT17-09-FRCNN,28,23,a man in a black jacket and beige pants
+MOT17-09-FRCNN,191,29,an old woman in a green shirt with a black bag
