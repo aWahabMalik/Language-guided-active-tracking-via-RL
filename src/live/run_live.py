@@ -70,9 +70,41 @@ class Matcher:
         self.query = query
         self.live = cfg["live"]
         self.history = {}
+        self.bags = {}
+        # a query like "without a bag" is not checked
+        words = query.lower().replace(",", " ").replace(".", " ").split()
+        self.needs_bag = any(w in self.live["bag_words"] for w in words) and not {"without", "no"} & set(words)
+        # own copy of the detector, the tracking one keeps ByteTrack state
+        self.bag_model = YOLO(cfg["detector"]["model"]) if self.needs_bag else None
+        self.imgsz = cfg["detector"]["imgsz"]
 
     def reset(self):
         self.history = {}
+        self.bags = {}
+
+    def add_bags(self, frame, boxes, ids):
+        # YOLO score of the best bag on each person, and how much CLIP prefers "with a bag"
+        if len(ids) == 0:
+            return
+        r = self.bag_model.predict(frame, classes=self.live["bag_classes"], conf=self.live["bag_conf"], imgsz=self.imgsz,
+                                   device=self.clip.device, verbose=False)[0].boxes
+        found = list(zip(r.xyxy.cpu().numpy(), r.conf.cpu().numpy()))
+        s = self.clip.similarity(frame, boxes, ["a photo of a person", "a photo of a person with a bag"])
+        for i, (x, y, w, h), (plain, with_bag) in zip(ids, boxes, s):
+            best = 0.0
+            for (x1, y1, x2, y2), conf in found:
+                inside = max(min(x + w, x2) - max(x, x1), 0) * max(min(y + h, y2) - max(y, y1), 0)
+                if inside >= self.live["bag_overlap"] * (x2 - x1) * (y2 - y1):
+                    best = max(best, float(conf))
+            self.bags.setdefault(int(i), deque(maxlen=self.live["bag_checks"])).append((best, with_bag - plain))
+
+    def has_bag(self, i):
+        # None while there are too few checks
+        h = self.bags.get(int(i), [])
+        if len(h) < self.live["bag_checks"]:
+            return None
+        yolo, clip = np.mean(h, axis=0)
+        return bool(yolo >= self.live["bag_yolo"] and clip >= self.live["bag_clip"])
 
     def add(self, frame, boxes, ids):
         for i, m in zip(ids, self.clip.margins(frame, boxes, self.query)):
@@ -89,7 +121,14 @@ class Matcher:
         self.add(frame, boxes, ids)
         means = {int(i): self.mean(i, self.live["confirm_steps"]) for i in ids}
         fits = [i for i, m in means.items() if m is not None and m[0] >= self.live["match_person"] and m[1] >= self.live["match_colour"]]
-        return max(fits, key=lambda i: means[i][0], default=None), any(m is None for m in means.values())
+        checking = any(m is None for m in means.values())
+        if self.needs_bag:
+            self.bags = {i: h for i, h in self.bags.items() if i in ids}
+            self.add_bags(frame, boxes, ids)
+            bag = {i: self.has_bag(i) for i in fits}
+            checking = checking or None in bag.values()
+            fits = [i for i in fits if bag[i]]
+        return max(fits, key=lambda i: means[i][0], default=None), checking
 
     def still_fits(self, frame, box, i):
         self.add(frame, box[None], [i])
@@ -235,6 +274,9 @@ def run(cfg, args):
         detect(model, frame, cfg, device)
         matcher = Matcher(cfg, args.query)
         matcher.add(frame, np.array([[0, 0, 100, 200]]), [-1])
+        if matcher.needs_bag:
+            print("The query mentions a bag, a person is only followed once a bag is seen on them")
+            matcher.add_bags(frame, np.array([[0, 0, 100, 200]]), [-1])
         matcher.reset()
         if not args.no_move:
             sender = CommandSender(camera)

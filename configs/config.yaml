@@ -140,6 +140,14 @@ live:
   drop_colour: 0.008                   # same for the colour score
   confirm_steps: 5                     # scores averaged before following someone
   drop_checks: 10                      # scores averaged before dropping someone
+  # bag check, only used when the query mentions a bag, and only before following someone
+  bag_words: ["bag", "bags", "handbag", "backpack", "rucksack", "suitcase", "purse"]
+  bag_classes: [24, 26, 28]            # COCO backpack, handbag, suitcase
+  bag_conf: 0.05                       # low, the scores are averaged over bag_checks steps
+  bag_overlap: 0.5                     # share of the bag box that must be inside the person box
+  bag_checks: 15                       # steps averaged before deciding
+  bag_yolo: 0.25                       # average YOLO bag score needed
+  bag_clip: 0.02                       # average of "person with a bag" minus "person", rejects bags behind the person
   verify_every: 3                      # steps between checks of the followed person
   stale_frame_s: 2.0                   # quit and stop the camera if no new frame arrives for this long
   display_width: 1280                  # width of the window and the recorded video

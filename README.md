@@ -128,6 +128,7 @@ python -m src.live.run_live --query "a man in a black shirt" --controller kalman
 - Keys: space starts or pauses the tracking, a d w x move the camera while aiming and s stops it, g searches again, z zooms the picture, q quits.
 - Options: `--record` saves the video, `--blur_others` blurs the faces of everyone except the target, `--no_move` keeps the camera still.
 - If nobody fits the description, the window shows "Not found as described" and the camera does not follow anyone.
+- If the description mentions a bag, a person is followed only after a bag is seen on them. They stay followed if they put it down. Other items, like hats or glasses, are not checked separately.
 - Cover or avoid mirrors, the camera can follow a reflection.
 
 Step 12, plots and tables in `outputs/plots` and `outputs/results.md`:
