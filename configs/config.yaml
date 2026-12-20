@@ -146,3 +146,15 @@ live:
   zoom_levels: [1.0, 1.5, 2.0]         # digital zoom of the display only, z key cycles
   face_frac: 0.25                      # top share of a person box blurred by --blur_others
   output_dir: "outputs/live"           # recordings and per step logs
+
+results:
+  plots_dir: "outputs/plots"
+  report: "outputs/results.md"
+  dpi: 150
+  controllers: ["center", "pid", "kalman", "ppo"]   # order in plots and tables
+  reward_window: 5                     # points in the running mean of the training reward
+  # real camera logs, start_s and end_s cut out aiming and the parts after the clothes change or the mirror
+  live_runs:
+    - {name: "PPO", file: "ppo_20261220_184305.csv", start_s: 70, end_s: 297, note: "walking"}
+    - {name: "Kalman", file: "kalman_20261220_185108.csv", start_s: 177, end_s: 353, note: "walking, includes 45 s of a tilt bug fixed later"}
+    - {name: "PPO, second run", file: "ppo_20261220_193948.csv", start_s: 95, end_s: 704, note: "mostly sitting or standing still"}
