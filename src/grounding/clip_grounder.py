@@ -22,6 +22,7 @@ class ClipGrounder:
         print("CLIP device:", self.device)
         self.model, _, self.preprocess = open_clip.create_model_and_transforms(g["clip_model"], pretrained=g["clip_pretrained"])
         self.model = self.model.to(self.device).eval()
+        self.text_cache = {}
         self.tokenizer = open_clip.get_tokenizer(g["clip_model"])
 
     def crops(self, frame, boxes):
@@ -36,18 +37,44 @@ class ClipGrounder:
             out.append(Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)))
         return out
 
-    @torch.no_grad()
     def scores(self, frame, boxes, query):
         # cosine similarity of every person crop with the text prompt
+        return self.similarity(frame, boxes, [self.cfg["prompt_template"].format(query=query)])[:, 0]
+
+    def other_colours(self, query):
+        # the query with its first colour word replaced by every other colour, empty if it names no colour
+        words = query.lower().replace("gray", "grey").split()
+        for i, w in enumerate(words):
+            if w.strip(",.") in self.cfg["colours"]:
+                return [" ".join(words[:i] + [c] + words[i + 1:]) for c in self.cfg["colours"] if c != w.strip(",.")]
+        return []
+
+    def margins(self, frame, boxes, query):
+        # description score minus a plain person (low for objects) and minus other colours (low for other clothes)
+        prompt = self.cfg["prompt_template"].format
+        others = [prompt(query=q) for q in self.other_colours(query)]
+        s = self.similarity(frame, boxes, ["a photo of a person", prompt(query=query)] + others)
+        colour = s[:, 1] - s[:, 2:].mean(axis=1) if others else np.full(len(s), np.inf)
+        return np.column_stack([s[:, 1] - s[:, 0], colour])
+
+    @torch.no_grad()
+    def text_features(self, texts):
+        # the same texts are used every step, so keep the result
+        if texts not in self.text_cache:
+            txt = self.model.encode_text(self.tokenizer(list(texts)).to(self.device))
+            self.text_cache[texts] = txt / txt.norm(dim=-1, keepdim=True)
+        return self.text_cache[texts]
+
+    @torch.no_grad()
+    def similarity(self, frame, boxes, texts):
+        # crops x texts
         if len(boxes) == 0:
-            return np.zeros(0)
+            return np.zeros((0, len(texts)))
         images = torch.stack([self.preprocess(c) for c in self.crops(frame, boxes)]).to(self.device)
-        text = self.tokenizer([self.cfg["prompt_template"].format(query=query)]).to(self.device)
         img = self.model.encode_image(images)
-        txt = self.model.encode_text(text)
+        txt = self.text_features(tuple(texts))
         img = img / img.norm(dim=-1, keepdim=True)
-        txt = txt / txt.norm(dim=-1, keepdim=True)
-        return (img @ txt.T).squeeze(1).float().cpu().numpy()
+        return (img @ txt.T).float().cpu().numpy()
 
 
 def ground(frame, person_boxes, query, cfg=None):

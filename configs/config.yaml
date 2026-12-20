@@ -118,6 +118,7 @@ grounding:
   regrounding_steps: 20
   prompt_template: "a photo of a person, {query}"
   crop_pad: 0.1                        # person crops padded by this share of box size
+  colours: ["black", "white", "grey", "red", "blue", "green", "yellow", "pink", "brown", "orange", "purple"]   # swapped into the query to check the colour
   query_csv: "data/queries.csv"        # sequence, frame, track_id, query, written by hand
   query_frames_dir: "outputs/queries"  # helper images with each target marked
   query_splits: ["test", "val"]        # targets that get a query, 28 test + 13 val
@@ -127,5 +128,21 @@ pipeline:
   example_videos: 2                    # successful episodes saved as video
 
 live:
-  control_hz: 10
-  camera_index_or_url: 0
+  control_hz: 10                       # must match sim.control_hz, the policy was trained at that rate
+  conf: 0.5                            # stricter than detector.conf, a false person would move the camera
+  dead_zone_start: 0.2                 # start moving above this predicted error, half windows
+  dead_zone_stop: 0.1                  # stop moving below this predicted error
+  min_hold_steps: 2                    # a move lasts at least this long, the real camera barely reacts to short ones
+  fill_frac: 0.9                       # a person this tall fills the view, tilt is ignored because the box center cannot move
+  match_person: -0.04                  # description score minus plain person score needed to follow, rejects objects
+  match_colour: 0.04                   # description score minus the same text in other colours needed to follow
+  drop_person: -0.065                  # stop following when the average falls below this
+  drop_colour: 0.008                   # same for the colour score
+  confirm_steps: 5                     # scores averaged before following someone
+  drop_checks: 10                      # scores averaged before dropping someone
+  verify_every: 3                      # steps between checks of the followed person
+  stale_frame_s: 2.0                   # quit and stop the camera if no new frame arrives for this long
+  display_width: 1280                  # width of the window and the recorded video
+  zoom_levels: [1.0, 1.5, 2.0]         # digital zoom of the display only, z key cycles
+  face_frac: 0.25                      # top share of a person box blurred by --blur_others
+  output_dir: "outputs/live"           # recordings and per step logs
