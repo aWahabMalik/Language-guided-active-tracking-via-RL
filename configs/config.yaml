@@ -116,6 +116,11 @@ grounding:
   clip_model: "ViT-B-32"
   clip_pretrained: "laion2b_s34b_b79k"
   regrounding_steps: 20
+  prompt_template: "a photo of a person, {query}"
+  crop_pad: 0.1                        # person crops padded by this share of box size
+  query_csv: "data/queries.csv"        # sequence, frame, track_id, query, written by hand
+  query_frames_dir: "outputs/queries"  # helper images with each target marked
+  query_splits: ["test", "val"]        # targets that get a query, 28 test + 13 val
 
 live:
   control_hz: 10

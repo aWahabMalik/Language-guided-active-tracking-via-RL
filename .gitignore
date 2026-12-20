@@ -1,5 +1,6 @@
 # Data, outputs and model weights
-/data/
+/data/*
+!/data/queries.csv
 /MOT17/
 /outputs/
 /runs/
