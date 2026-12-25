@@ -134,6 +134,11 @@ live:
   dead_zone_stop: 0.1                  # stop moving below this predicted error
   min_hold_steps: 2                    # a move lasts at least this long, the real camera barely reacts to short ones
   fill_frac: 0.9                       # a person this tall fills the view, tilt is ignored because the box center cannot move
+  aim_y: 0.4                           # point of the person box kept in the middle, 0 top, 1 bottom, below 0.5 leaves room for the head
+  top_edge: 0.02                       # box top this close to the top of the view means the head is cut off, tilt up
+  head_cut_tilt: 0.4                   # half windows of tilt asked for each time the head is cut off, small because of the delay
+  tilt_limit_steps: 6                  # steps of real up motion with the head still cut means the camera is at its top limit, no more up until a down
+  catch_up: 0.4                        # keep panning while the person is this far from the middle after the commands on the way, half windows
   match_person: -0.04                  # description score minus plain person score needed to follow, rejects objects
   match_colour: 0.04                   # description score minus the same text in other colours needed to follow
   drop_person: -0.065                  # stop following when the average falls below this
