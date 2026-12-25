@@ -136,6 +136,60 @@ class Matcher:
         return m is None or (m[0] >= self.live["drop_person"] and m[1] >= self.live["drop_colour"])
 
 
+class TiltLimit:
+    # the camera is at its top limit when tilting up does not shift the picture
+    def __init__(self, cfg):
+        live = cfg["live"]
+        self.width, self.min_px = live["limit_width"], live["limit_min_px"]
+        self.after, self.hold = live["limit_after_steps"], live["limit_hold_steps"]
+        self.top_cut, self.bottom_cut = live["limit_mask_top"], live["limit_mask_bottom"]
+        self.orb = cv2.ORB_create(live["limit_features"])
+        self.matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+        self.prev, self.total, self.left, self.age, self.at_top = None, 0.0, 0, 0, False
+
+    def features(self, frame):
+        g = cv2.cvtColor(cv2.resize(frame, (self.width, round(frame.shape[0] * self.width / frame.shape[1]))), cv2.COLOR_BGR2GRAY)
+        # the camera prints its clock and name at the top and bottom, they never move
+        mask = np.zeros(g.shape, np.uint8)
+        mask[int(self.top_cut * g.shape[0]):int((1 - self.bottom_cut) * g.shape[0])] = 255
+        return self.orb.detectAndCompute(g, mask)
+
+    def shift_y(self, a, b):
+        (ka, da), (kb, db) = a, b
+        if da is None or db is None or len(ka) < 10 or len(kb) < 10:
+            return 0.0
+        m = self.matcher.match(da, db)
+        if len(m) < 10:
+            return 0.0
+        pa = np.float32([ka[x.queryIdx].pt for x in m])
+        pb = np.float32([kb[x.trainIdx].pt for x in m])
+        M, _ = cv2.estimateAffinePartial2D(pa, pb, method=cv2.RANSAC, ransacReprojThreshold=3.0)
+        return 0.0 if M is None else float(M[1, 2])
+
+    def update(self, frame, tilt):
+        # tilt is the motion the camera should have now, -1 up, 1 down, the picture is only measured during an up move
+        if tilt > 0:
+            self.prev, self.at_top, self.total, self.left, self.age = None, False, 0.0, 0, 0
+        elif tilt < 0 or self.left > 0:
+            cur = self.features(frame)
+            if self.prev is not None:
+                self.total += self.shift_y(self.prev, cur)
+            self.prev = cur
+            if tilt < 0:
+                self.left = self.after
+            else:
+                # the up move and the steps after it are over, decide from the size of the total shift
+                self.left -= 1
+                if self.left == 0:
+                    self.at_top, self.age, self.total, self.prev = abs(self.total) < self.min_px, 0, 0.0, None
+        # try again after a while, the decision can be wrong
+        if self.at_top:
+            self.age += 1
+            if self.age > self.hold:
+                self.at_top, self.age = False, 0
+        return self.at_top
+
+
 class CommandSender:
     # sends the newest command in the background so a slow camera reply does not slow the loop
     def __init__(self, camera):
@@ -188,16 +242,79 @@ def detect(model, frame, cfg, device):
     return b, r.boxes.id.cpu().numpy().astype(int), b
 
 
-def blur_faces(img, boxes, keep, frac):
-    # blur the head part of every person box except the target
-    for i, (x, y, w, h) in enumerate(boxes):
-        if i == keep:
+class FaceFinder:
+    # runs a pose model in the background on the newest frame, gives head squares as center x, y and half size
+    def __init__(self, cfg, device):
+        live = cfg["live"]
+        self.model = YOLO(live["pose_model"])
+        self.device, self.imgsz = device, live["pose_imgsz"]
+        self.kp_conf, self.face_scale, self.face_pad = live["face_kp_conf"], live["face_scale"], live["face_pad"]
+        self.model.predict(np.zeros((360, 640, 3), np.uint8), imgsz=self.imgsz, device=device, verbose=False)
+        self.frame, self.heads = None, np.zeros((0, 3))
+        self.lock, self.wake, self.running = threading.Lock(), threading.Event(), True
+        self.thread = threading.Thread(target=self.loop, daemon=True)
+        self.thread.start()
+
+    def set(self, frame):
+        with self.lock:
+            self.frame = frame
+        self.wake.set()
+
+    def get(self):
+        with self.lock:
+            return self.heads.copy()
+
+    def loop(self):
+        while self.running:
+            if not self.wake.wait(0.1):
+                continue
+            self.wake.clear()
+            with self.lock:
+                frame, self.frame = self.frame, None
+            if frame is None:
+                continue
+            r = self.model.predict(frame, imgsz=self.imgsz, device=self.device, verbose=False)[0]
+            heads = []
+            if len(r.boxes) and r.keypoints is not None and r.keypoints.conf is not None:
+                xy, conf, w = r.keypoints.xy.cpu().numpy(), r.keypoints.conf.cpu().numpy(), r.boxes.xywh[:, 2].cpu().numpy()
+                for i in range(len(xy)):
+                    # nose, eyes and ears
+                    pts = xy[i, :5][conf[i, :5] > self.kp_conf]
+                    if len(pts):
+                        c = pts.mean(axis=0)
+                        half = max(self.face_scale * w[i], self.face_pad * np.abs(pts - c).max())
+                        heads.append((c[0], c[1], half))
+            with self.lock:
+                self.heads = np.array(heads).reshape(-1, 3)
+
+    def close(self):
+        self.running = False
+        self.wake.set()
+        self.thread.join(timeout=2.0)
+
+
+def blur_square(img, x1, y1, x2, y2):
+    h, w = img.shape[:2]
+    x1, y1, x2, y2 = int(max(x1, 0)), int(max(y1, 0)), int(min(x2, w)), int(min(y2, h))
+    part = img[y1:y2, x1:x2]
+    if part.size:
+        k = max(part.shape[:2]) // 2 * 2 + 1
+        img[y1:y2, x1:x2] = cv2.blur(part, (k, k))
+
+
+def blur_faces(img, boxes, heads, keep_box, frac):
+    # blur every head found by the pose model, and the top of each person box without one, except inside keep_box
+    def inside(px, py, b):
+        return b is not None and b[0] <= px <= b[0] + b[2] and b[1] <= py <= b[1] + b[3]
+    for cx, cy, half in heads:
+        if not inside(cx, cy, keep_box):
+            blur_square(img, cx - half, cy - half, cx + half, cy + half)
+    for b in boxes:
+        x, y, w, h = b
+        if keep_box is not None and np.allclose(b, keep_box):
             continue
-        x1, y1, x2, y2 = int(max(x, 0)), int(max(y, 0)), int(x + w), int(y + frac * h)
-        part = img[y1:y2, x1:x2]
-        if part.size:
-            k = max(part.shape[:2]) // 2 * 2 + 1
-            img[y1:y2, x1:x2] = cv2.blur(part, (k, k))
+        if not any(inside(cx, cy, b) for cx, cy, _ in heads):
+            blur_square(img, x, y, x + w, y + frac * h)
 
 
 def zoom_view(img, box, level):
@@ -211,12 +328,14 @@ def zoom_view(img, box, level):
     return cv2.resize(img[y:y + ch, x:x + cw], (w, h))
 
 
-def draw(frame, boxes, all_boxes, target, level, lines, cfg, blur, message=None):
+def draw(frame, boxes, all_boxes, target, level, lines, cfg, blur, message=None, heads=None):
     live = cfg["live"]
     scale = live["display_width"] / frame.shape[1]
     img = cv2.resize(frame, (live["display_width"], int(round(frame.shape[0] * scale))))
     if blur:
-        blur_faces(img, all_boxes * scale, target, live["face_frac"])
+        keep = None if blur == "all" or target is None else boxes[target] * scale
+        heads = np.zeros((0, 3)) if heads is None else heads * scale
+        blur_faces(img, all_boxes * scale, heads, keep, live["face_frac"])
     for i, (x, y, w, h) in enumerate(boxes * scale):
         color, thick = ((0, 0, 255), 3) if i == target else ((180, 180, 180), 1)
         cv2.rectangle(img, (int(x), int(y)), (int(x + w), int(y + h)), color, thick)
@@ -257,6 +376,7 @@ def run(cfg, args):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print("Device:", device)
     policy = SteadyPolicy(make_controller(args.controller, cfg), cfg)
+    limit = TiltLimit(cfg)
     policy.reset()
     model = YOLO(cfg["detector"]["model"])
     state = LiveState(cfg)
@@ -280,6 +400,9 @@ def run(cfg, args):
         matcher.reset()
         if not args.no_move:
             sender = CommandSender(camera)
+        # face blur finds heads with a pose model in the background, so the loop rate stays the same
+        blur = "all" if args.blur_all else "others" if args.blur_others else None
+        faces = FaceFinder(cfg, device) if blur else None
         print(f"Looking for: {args.query}. Keys: q quit, g ground again, z zoom, space switch aiming and tracking")
         print("Aiming keys: a left, d right, w up, x down, s stop")
         start = next_t = time.time()
@@ -292,6 +415,8 @@ def run(cfg, args):
                     print("Video stream stopped, quitting")
                     break
                 fh, fw = frame.shape[:2]
+                if faces:
+                    faces.set(frame)
                 boxes, ids, all_boxes = detect(model, frame, cfg, device)
 
                 # search at the start, when lost for too long, when the target stops fitting, or on the g key
@@ -315,6 +440,7 @@ def run(cfg, args):
                 hit = np.flatnonzero(ids == target_id)
                 target = int(hit[0]) if len(hit) else None
                 obs = state.observe(boxes[target] if target is not None else None, fw, fh, t_frame)
+                policy.at_top = limit.update(frame, state.motion[1])
                 if aiming:
                     action, held = aim_action, True
                 elif target is None and (target_id < 0 or state.lost >= cfg["sim"]["max_lost_steps"]):
@@ -332,7 +458,7 @@ def run(cfg, args):
                 status = "AIMING a d w x, s stop, space start" if aiming else "following" if target is not None else "stopped" if held else f"lost {state.lost} steps"
                 message = "Not found as described" if searching and not aiming and not checking else None
                 lines = [f"query: {args.query}", f"{args.controller}  {ACTION_NAMES[action]}  {status}" + ("" if sender else "  (no move)")]
-                img = draw(frame, boxes, all_boxes, target, live["zoom_levels"][level], lines, cfg, args.blur_others, message)
+                img = draw(frame, boxes, all_boxes, target, live["zoom_levels"][level], lines, cfg, blur, message, faces.get() if faces else None)
                 if args.record:
                     if writer is None:
                         writer = cv2.VideoWriter(str(out_dir / f"{name}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
@@ -364,6 +490,8 @@ def run(cfg, args):
             # the camera itself is stopped when the with block closes it
             if sender:
                 sender.close()
+            if faces:
+                faces.close()
             if writer is not None:
                 writer.release()
             cv2.destroyAllWindows()
@@ -380,6 +508,7 @@ def main():
     parser.add_argument("--query", required=True, help="description of the person to follow")
     parser.add_argument("--controller", default="ppo", choices=["ppo", "kalman"])
     parser.add_argument("--blur_others", action="store_true", help="blur the faces of everyone except the target")
+    parser.add_argument("--blur_all", action="store_true", help="blur every face, the target too, only in the window and the recording")
     parser.add_argument("--record", action="store_true", help="save the displayed video")
     parser.add_argument("--no_move", action="store_true", help="show what would be sent without moving the camera")
     parser.add_argument("--aim", action="store_true", help="start in manual aiming, space starts the tracking")
