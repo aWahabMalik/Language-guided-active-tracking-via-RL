@@ -1,8 +1,18 @@
+![Language-Guided Active Tracking](assets/cover.jpg)
+
 # Language-Guided Active Tracking via RL
 
 A pan-tilt camera that finds a person from a text description and keeps them in view using a reinforcement learning controller.
 
 YOLO finds the people, CLIP picks the one that fits the description, ByteTrack keeps their identity, and a PPO agent steers the camera. The agent is trained in a simulated camera built from MOT17 video and then runs on a real ONVIF pan-tilt camera. It is compared with center-on-box, PID and Kalman controllers.
+
+## Demo
+
+Left: the camera. Right: what it sees, following "a man in a black hoodie and grey pants". Real time, faces blurred.
+
+![Demo](assets/demo.gif)
+
+Full video, 70 seconds: [assets/demo.mp4](assets/demo.mp4)
 
 ## Results
 
